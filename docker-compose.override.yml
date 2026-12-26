@@ -1,0 +1,36 @@
+# Ploi override
+# ----------------------------------------------------------------------------
+# Docker Compose loads this file automatically on top of docker-compose.yml.
+#
+# On a Ploi server the host already runs Nginx on ports 80/443 and handles
+# Let's Encrypt certificates, so the Ploi site routes traffic straight to the
+# containers (see nginx/ploi/worklenz-http.conf and worklenz-server.conf). This override:
+#   - disables the bundled Nginx container
+#   - binds every published port to 127.0.0.1 so nothing bypasses Ploi
+#
+# Requires Docker Compose v2.24+ (for the !override tag).
+# See DOCKER_SETUP.md ("Deploying on Ploi") for the Ploi site configuration.
+
+services:
+  nginx:
+    # Only started when explicitly requested with --profile bundled-nginx.
+    profiles: ["bundled-nginx"]
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:5000:5000"
+
+  backend:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Ploi terminates TLS, so the browser always talks HTTPS.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+
+  client-portal:
+    ports: !override
+      - "127.0.0.1:${PLOI_CLIENT_PORTAL_PORT:-5174}:5174"
+
+  seaweedfs:
+    ports: !override
+      - "127.0.0.1:${SEAWEEDFS_S3_PORT:-8333}:8333"

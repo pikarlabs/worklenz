@@ -117,3 +117,72 @@ docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > w
 
 See [SELF_HOSTING.md](SELF_HOSTING.md) for licensing and
 [README.md](README.md) for configuration and analytics information.
+
+## Deploying on Ploi
+
+On a Ploi server the host Nginx (managed by Ploi) owns ports 80/443 and the
+Let's Encrypt certificate, and routes requests straight to the containers.
+`docker-compose.override.yml` is loaded automatically by `docker compose` and:
+
+- disables the bundled `nginx` container
+- binds frontend (`5000`), backend (`3000`), client portal (`5174`) and
+  SeaweedFS (`8333`) to `127.0.0.1` only
+- defaults `SESSION_COOKIE_SECURE` to `true`
+
+Requires Docker Compose v2.24 or later.
+
+1. In Ploi, create a site for your domain (e.g. `worklenz.example.com`) and
+   enable a Let's Encrypt certificate.
+2. Clone this repository on the server, `cp .env.example .env`, and set:
+
+   ```env
+   DOMAIN=worklenz.example.com
+   VITE_API_URL=https://worklenz.example.com
+   VITE_SOCKET_URL=wss://worklenz.example.com
+   FRONTEND_URL=https://worklenz.example.com
+   SERVER_CORS=https://worklenz.example.com
+   SOCKET_IO_CORS=https://worklenz.example.com
+   SESSION_COOKIE_SECURE=true
+   # Optional: expose uploads through a second Ploi site proxied to 127.0.0.1:8333
+   S3_PUBLIC_URL=https://files.worklenz.example.com/worklenz-bucket
+   ```
+
+3. Open the site's Nginx configuration in Ploi and include the two files from
+   [`nginx/ploi/`](nginx/ploi/) (replace the path with your clone's location):
+
+   ```nginx
+   # Top of the file, outside any server { } block
+   include /home/ploi/worklenz/nginx/ploi/worklenz-http.conf;
+
+   server {
+       # ... keep Ploi's listen, server_name, SSL and ACME lines ...
+       # Remove Ploi's default `location /` and PHP locations, then:
+       include /home/ploi/worklenz/nginx/ploi/worklenz-server.conf;
+   }
+   ```
+
+   Because the files live in the repository, a `git pull` updates them; run
+   `sudo nginx -t && sudo systemctl reload nginx` afterwards.
+
+4. For a client-portal site (`CLIENT_PORTAL_HOSTNAME`) or a file-storage site,
+   use a simple reverse proxy in that site's `server { }` block:
+
+   ```nginx
+   location / {
+       proxy_pass http://127.0.0.1:5174;   # or 127.0.0.1:8333 for SeaweedFS
+       proxy_http_version 1.1;
+       proxy_set_header Host $host;
+       proxy_set_header X-Real-IP $remote_addr;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+   }
+   ```
+
+5. Start the stack from the repository directory (or in Ploi's deploy script):
+
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+
+To run the bundled Nginx with its own SSL on 80/443 instead, skip the override:
+`docker compose -f docker-compose.yml up -d`.
